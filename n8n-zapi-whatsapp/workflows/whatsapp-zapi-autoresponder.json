@@ -1,0 +1,239 @@
+{
+  "name": "WhatsApp ZAPI Auto-Responder",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zapi-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook - Receber Mensagem ZAPI",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "zapi-whatsapp-webhook",
+      "notes": "Recebe as mensagens enviadas pelo WhatsApp através da ZAPI"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.event}}",
+              "operation": "equal",
+              "value2": "message.received"
+            }
+          ]
+        }
+      },
+      "id": "filter-messages",
+      "name": "Filtrar Apenas Mensagens Recebidas",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [470, 300],
+      "notes": "Verifica se o evento é uma mensagem recebida (não delivery, leitura, etc)"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "remetente",
+              "value": "={{$json.data.phone}}"
+            },
+            {
+              "name": "remetente_nome",
+              "value": "={{$json.data.notifyName || 'Usuário'}}"
+            },
+            {
+              "name": "mensagem_recebida",
+              "value": "={{$json.data.message.conversation || $json.data.message.extendedTextMessage?.text || 'Mensagem não suportada'}}"
+            },
+            {
+              "name": "mensagem_id",
+              "value": "={{$json.data.messageId}}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{$json.data.messageTimestamp}}"
+            },
+            {
+              "name": "instance_id",
+              "value": "={{$json.instanceId}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-data",
+      "name": "Extrair Dados da Mensagem",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [690, 200],
+      "notes": "Extrai as informações relevantes da mensagem recebida"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Dados extraídos\nconst remetente = $input.item.json.remetente;\nconst remetenteNome = $input.item.json.remetente_nome;\nconst mensagemRecebida = $input.item.json.mensagem_recebida;\n\n// Lógica de resposta automática simples\nlet respostaTexto = '';\n\n// Mensagem em minúsculas para comparação\nconst msgLower = mensagemRecebida.toLowerCase();\n\n// Implementar lógica de respostas\nif (msgLower.includes('oi') || msgLower.includes('olá') || msgLower.includes('ola')) {\n  respostaTexto = `Olá ${remetenteNome}! 👋\\n\\nRecebi sua mensagem: \"${mensagemRecebida}\"\\n\\nComo posso ajudar você hoje?`;\n} else if (msgLower.includes('ajuda') || msgLower.includes('help')) {\n  respostaTexto = `Olá ${remetenteNome}! 🤖\\n\\nEste é um bot automático de teste.\\n\\nVocê enviou: \"${mensagemRecebida}\"\\n\\nEstou aqui para responder suas mensagens!`;\n} else if (msgLower.includes('horário') || msgLower.includes('horario') || msgLower.includes('hora')) {\n  const agora = new Date();\n  const horaAtual = agora.toLocaleTimeString('pt-BR');\n  respostaTexto = `Olá ${remetenteNome}! ⏰\\n\\nHora atual: ${horaAtual}\\n\\nVocê enviou: \"${mensagemRecebida}\"`;\n} else {\n  // Resposta padrão\n  respostaTexto = `Olá ${remetenteNome}! 😊\\n\\nRecebi sua mensagem:\\n\"${mensagemRecebida}\"\\n\\nEsta é uma resposta automática.`;\n}\n\n// Retornar dados para envio\nreturn {\n  json: {\n    phone: remetente,\n    message: respostaTexto,\n    remetente_nome: remetenteNome,\n    mensagem_original: mensagemRecebida\n  }\n};"
+      },
+      "id": "process-response",
+      "name": "Processar Resposta Automática",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [910, 200],
+      "notes": "Implementa a lógica de resposta automática baseada na mensagem recebida"
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "={{$env.ZAPI_BASE_URL}}/send-text",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "={{$json.phone}}"
+            },
+            {
+              "name": "message",
+              "value": "={{$json.message}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-message",
+      "name": "Enviar Resposta via ZAPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1130, 200],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "zapi-credentials",
+          "name": "ZAPI Credentials"
+        }
+      },
+      "notes": "Envia a resposta automática de volta para o WhatsApp via ZAPI"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\"success\": true, \"message\": \"Mensagem processada com sucesso\", \"timestamp\": new Date().toISOString()} }}"
+      },
+      "id": "webhook-response",
+      "name": "Resposta do Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1350, 200],
+      "notes": "Retorna sucesso para a ZAPI confirmando recebimento da mensagem"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\"success\": false, \"message\": \"Evento ignorado - não é uma mensagem recebida\", \"event\": $json.event} }}"
+      },
+      "id": "webhook-response-ignored",
+      "name": "Resposta - Evento Ignorado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [690, 400],
+      "notes": "Retorna resposta para eventos que não são mensagens recebidas"
+    }
+  ],
+  "connections": {
+    "Webhook - Receber Mensagem ZAPI": {
+      "main": [
+        [
+          {
+            "node": "Filtrar Apenas Mensagens Recebidas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar Apenas Mensagens Recebidas": {
+      "main": [
+        [
+          {
+            "node": "Extrair Dados da Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta - Evento Ignorado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair Dados da Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Processar Resposta Automática",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar Resposta Automática": {
+      "main": [
+        [
+          {
+            "node": "Enviar Resposta via ZAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Resposta via ZAPI": {
+      "main": [
+        [
+          {
+            "node": "Resposta do Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2025-10-30T00:00:00.000Z",
+      "updatedAt": "2025-10-30T00:00:00.000Z",
+      "id": "1",
+      "name": "WhatsApp"
+    },
+    {
+      "createdAt": "2025-10-30T00:00:00.000Z",
+      "updatedAt": "2025-10-30T00:00:00.000Z",
+      "id": "2",
+      "name": "ZAPI"
+    },
+    {
+      "createdAt": "2025-10-30T00:00:00.000Z",
+      "updatedAt": "2025-10-30T00:00:00.000Z",
+      "id": "3",
+      "name": "Automation"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-10-30T00:00:00.000Z",
+  "versionId": "1"
+}
